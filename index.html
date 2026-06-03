@@ -546,6 +546,9 @@ body::before {
   display: flex; align-items: center; gap: 6px;
 }
 </style>
+<!-- FCSDK SDK -->
+<script src="https://192.168.56.101:8443/gateway/scripts/adapter.js"></script>
+<script src="https://192.168.56.101:8443/gateway/scripts/csdk-sdk.js"></script>
 </head>
 <body>
 
@@ -941,7 +944,22 @@ async function handleLogin() {
     log(`✓ Session received from Gateway`, 'success');
     log(`Session ID: ${data.sessionID.substring(0,30)}...`, 'info');
 
-    // TODO: UC.start(data.sessionID, []);
+    UC.start(data.sessionID, []);
+    UC.onInitialised = function() {
+  log('✓ FCSDK SDK initialized!', 'success');
+  log('SIP registered and ready', 'success');
+
+  UC.phone.onIncomingCall = function(call) {
+    window.incomingCall = call;
+    document.getElementById('callerName').textContent = call.getRemoteAddress();
+    document.getElementById('incomingOverlay').classList.add('show');
+    log('← Incoming call from: ' + call.getRemoteAddress(), 'info');
+  };
+};
+
+UC.onInitialisedFailed = function() {
+  log('✕ FCSDK SDK failed to initialize', 'error');
+};
     // Поки що demo підключення
     onConnected(user);
 
