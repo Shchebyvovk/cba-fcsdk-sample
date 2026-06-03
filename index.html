@@ -1037,8 +1037,32 @@ function makeCall() {
   log(`📞 Calling ${number}...`, 'info');
   log(`SIP INVITE → sip:${number}@192.168.56.101`, 'info');
 
-  // TODO: real call
-  // var call = UC.phone.createCall(number);
+  var activeCall = UC.phone.createCall(number);
+window.activeCall = activeCall;
+
+activeCall.onInCall = function() {
+  log('✓ Call connected!', 'success');
+  activeCall.setPreviewElement(document.querySelector('.local-video-pip'));
+  activeCall.setVideoElement(document.querySelector('.remote-video'));
+  onCallConnected(number, 'outgoing');
+};
+
+activeCall.onEnded = function() {
+  log('Call ended', 'warn');
+  onCallEnded ? onCallEnded() : endCall();
+};
+
+activeCall.onBusy = function() {
+  log('✕ Callee is busy', 'warn');
+};
+
+activeCall.onFailed = function() {
+  log('✕ Call failed', 'error');
+};
+
+activeCall.dial();
+log('→ SIP INVITE to ' + number, 'info');
+ 
   // call.onInCall = function() { onCallConnected(number); };
   // call.onEnded = function() { onCallEnded(); };
   // call.onBusy = function() { log('Callee is busy', 'warn'); };
@@ -1057,15 +1081,14 @@ function makeCall() {
 
 function answerCall() {
   document.getElementById('incomingOverlay').classList.remove('show');
-  const caller = document.getElementById('callerName').textContent;
-  log(`✓ Answered call from ${caller}`, 'success');
-  log('← ACK', 'success');
-  onCallConnected(caller, 'incoming');
-
-  // TODO: real прийняття
-  // incomingCall.setPreviewElement(document.getElementById('local'));
-  // incomingCall.setVideoElement(document.getElementById('remote'));
-  // incomingCall.answer();
+  if (window.incomingCall) {
+    window.incomingCall.setPreviewElement(document.querySelector('.local-video-pip'));
+    window.incomingCall.setVideoElement(document.querySelector('.remote-video'));
+    window.incomingCall.answer();
+    window.activeCall = window.incomingCall;
+    onCallConnected(document.getElementById('callerName').textContent, 'incoming');
+    log('✓ Call answered', 'success');
+  }
 }
 
 function rejectCall() {
