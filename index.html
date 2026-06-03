@@ -915,58 +915,52 @@ function log(msg, type='info') {
 /* ══════════════════════════════════════
    AUTH
 ══════════════════════════════════════ */
-function handleLogin() {
+async function handleLogin() {
   const user = document.getElementById('loginUser').value.trim() || '1001';
   const pass = document.getElementById('loginPass').value.trim() || '123';
 
   log(`Connecting as ${user}...`, 'info');
 
-  // TODO: replace на real request до backend
-  // fetch('/login', { method:'POST', body: JSON.stringify({username:user, password:pass}) })
-  //   .then(r => r.json())
-  //   .then(data => UC.start(data.sessionID, []));
+  try {
+    const response = await fetch('/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: user, password: pass })
+    });
 
-  // DEMO: simulating підключення
-  setTimeout(() => {
-    state.connected = true;
-    state.currentUser = user;
+    const data = await response.json();
 
-    document.getElementById('statusDot').className = 'status-dot online pulse';
-    document.getElementById('statusText').textContent = `Online · ${user}`;
-    document.getElementById('userAvatar').textContent = user.substring(0,2).toUpperCase();
-    document.getElementById('userLabel').textContent = `ext. ${user}`;
-    document.getElementById('notConnectedBanner').style.display = 'none';
-    document.getElementById('infoStatus').textContent = 'Connected';
-    document.getElementById('infoStatus').className = 'info-val green';
-    document.getElementById('infoSession').textContent = 'demo-session-' + Math.random().toString(36).substr(2,8);
+    if (!response.ok) {
+      log(`✕ Login failed: ${data.error}`, 'error');
+      return;
+    }
 
-    // Enable controls
-    enableControls(false);
+    // Зберігаємо для UC.start()
+    window.fcsdkSession = data;
 
-    log(`✓ Connected як ${user}`, 'success');
-    log('SIP REGISTER → 200 OK', 'success');
-    log('WebSocket WSS fromкрито', 'success');
-  }, 800);
+    log(`✓ Session received from Gateway`, 'success');
+    log(`Session ID: ${data.sessionID.substring(0,30)}...`, 'info');
+
+    // TODO: UC.start(data.sessionID, []);
+    // Поки що demo підключення
+    onConnected(user);
+
+  } catch (err) {
+    log(`✕ Error: ${err.message}`, 'error');
+  }
 }
 
-function handleLogout() {
+async function handleLogout() {
   if (!state.connected) return;
   if (state.inCall) endCall();
 
-  state.connected = false;
-  state.currentUser = null;
+  if (window.fcsdkSession?.sessionID) {
+    await fetch(`/logout/${encodeURIComponent(window.fcsdkSession.sessionID)}`, {
+      method: 'DELETE'
+    });
+  }
 
-  document.getElementById('statusDot').className = 'status-dot';
-  document.getElementById('statusText').textContent = 'Not Connected';
-  document.getElementById('userAvatar').textContent = '?';
-  document.getElementById('userLabel').textContent = 'Not authorized';
-  document.getElementById('notConnectedBanner').style.display = 'flex';
-  document.getElementById('infoStatus').textContent = 'Disconnected';
-  document.getElementById('infoStatus').className = 'info-val red';
-  document.getElementById('infoSession').textContent = '—';
-
-  enableControls(false, true);
-  log('Disconnected from Gateway', 'warn');
+  onDisconnected();
 }
 
 /* ══════════════════════════════════════
@@ -987,6 +981,37 @@ function dialContact(number) {
 /* ══════════════════════════════════════
    CALL MANAGEMENT
 ══════════════════════════════════════ */
+
+function onConnected(user) {
+  state.connected = true;
+  state.currentUser = user;
+  document.getElementById('statusDot').className = 'status-dot online pulse';
+  document.getElementById('statusText').textContent = `Online · ${user}`;
+  document.getElementById('userAvatar').textContent = user.substring(0,2).toUpperCase();
+  document.getElementById('userLabel').textContent = `ext. ${user}`;
+  document.getElementById('notConnectedBanner').style.display = 'none';
+  document.getElementById('infoStatus').textContent = 'Connected';
+  document.getElementById('infoStatus').className = 'info-val green';
+  document.getElementById('infoSession').textContent = window.fcsdkSession?.sessionID?.substring(0,20) + '...';
+  enableControls(false);
+  log(`✓ Connected as ${user}`, 'success');
+}
+
+function onDisconnected() {
+  state.connected = false;
+  state.currentUser = null;
+  document.getElementById('statusDot').className = 'status-dot';
+  document.getElementById('statusText').textContent = 'Not Connected';
+  document.getElementById('userAvatar').textContent = '?';
+  document.getElementById('userLabel').textContent = 'Not authorized';
+  document.getElementById('notConnectedBanner').style.display = 'flex';
+  document.getElementById('infoStatus').textContent = 'Disconnected';
+  document.getElementById('infoStatus').className = 'info-val red';
+  document.getElementById('infoSession').textContent = '—';
+  enableControls(false, true);
+  log('Disconnected from Gateway', 'warn');
+}
+
 function makeCall() {
   const number = document.getElementById('dialerInput').value.trim();
   if (!number || !state.connected || state.inCall) return;
