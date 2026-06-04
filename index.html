@@ -1175,8 +1175,10 @@ function endCall() {
   document.getElementById('statJitter').textContent = '—';
   document.getElementById('statLoss').textContent = '—';
 
-  // TODO: real end
-  // activeCall.end();
+  if (window.activeCall) {
+  window.activeCall.end();
+  window.activeCall = null;
+}
 }
 
 /* ══════════════════════════════════════
