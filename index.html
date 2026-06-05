@@ -545,6 +545,13 @@ body::before {
   font-size: 11px; font-family: var(--mono); color: var(--amber);
   display: flex; align-items: center; gap: 6px;
 }
+#remoteVideoEl video,
+#localVideoEl video {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover;
+}
+
 </style>
 <!-- FCSDK SDK -->
 <script src="https://192.168.56.101:8443/gateway/scripts/adapter.js"></script>
@@ -686,20 +693,28 @@ body::before {
       </div>
 
       <!-- CALL STATE -->
-      <div class="call-state" id="callState">
-        <div class="remote-video">
-          <div class="call-quality">
-            <span style="color:var(--green)">●</span>
-            <span id="callQuality">HD · 0ms</span>
-          </div>
-          <div class="remote-video-placeholder">
-            <div class="remote-avatar-large" id="remoteAvatar">?</div>
-            <div class="call-name" id="remoteName">—</div>
-            <div class="call-duration" id="callTimer">00:00</div>
-          </div>
-          <div class="local-video-pip">📷 Local video</div>
-        </div>
+<div class="call-state" id="callState">
+  <div class="remote-video">
+    <div class="call-quality">
+      <span style="color:var(--green)">●</span>
+      <span id="callQuality">HD · 0ms</span>
+    </div>
+    <div class="remote-video-placeholder" id="remotePlaceholder">
+      <div class="remote-avatar-large" id="remoteAvatar">?</div>
+      <div class="call-name" id="remoteName">—</div>
+      <div class="call-duration" id="callTimer">00:00</div>
+    </div>
+    <div id="remoteVideoEl"
+      style="position:absolute; inset:0; width:100%; height:100%; overflow:hidden;">
+    </div>
+    <div class="local-video-pip">
+      <div id="localVideoEl"
+        style="width:100%; height:100%; overflow:hidden;">
       </div>
+      <span id="localVideoLabel">📷 Local video</span>
+    </div>
+  </div>
+</div>
 
       <!-- INCOMING OVERLAY -->
       <div class="incoming-overlay" id="incomingOverlay">
@@ -1042,14 +1057,29 @@ window.activeCall = activeCall;
 
 activeCall.onInCall = function() {
   log('✓ Call connected!', 'success');
-  activeCall.setPreviewElement(document.querySelector('.local-video-pip'));
-  activeCall.setVideoElement(document.querySelector('.remote-video'));
+  
+  const remoteVideo = document.getElementById('remoteVideoEl');
+  const localVideo = document.getElementById('localVideoEl');
+  
+  activeCall.setPreviewElement(localVideo);
+  activeCall.setVideoElement(remoteVideo, "main");
+  
+  setTimeout(() => {
+    if (remoteVideo.children.length > 0) {
+      document.getElementById('remotePlaceholder').style.display = 'none';
+      log('📹 Remote video stream active', 'success');
+    }
+    if (localVideo.children.length > 0) {
+      document.getElementById('localVideoLabel').style.display = 'none';
+    }
+  }, 1500);
+  
   onCallConnected(number, 'outgoing');
 };
 
 activeCall.onEnded = function() {
-  log('Call ended', 'warn');
-  onCallEnded ? onCallEnded() : endCall();
+  log('Remote side ended the call', 'warn');
+  endCall();
 };
 
 activeCall.onBusy = function() {
@@ -1063,33 +1093,42 @@ activeCall.onFailed = function() {
 activeCall.dial();
 log('→ SIP INVITE to ' + number, 'info');
  
-  // call.onInCall = function() { onCallConnected(number); };
-  // call.onEnded = function() { onCallEnded(); };
-  // call.onBusy = function() { log('Callee is busy', 'warn'); };
-  // call.dial();
-
-  // DEMO
-  setTimeout(() => {
-    log('← 180 Ringing', 'info');
-    setTimeout(() => {
-      log('← 200 OK', 'success');
-      log(`ACK → call connected`, 'success');
-      onCallConnected(number, 'outgoing');
-    }, 1000);
-  }, 500);
+ 
+  
 }
 
 function answerCall() {
   document.getElementById('incomingOverlay').classList.remove('show');
   if (window.incomingCall) {
-    window.incomingCall.setPreviewElement(document.querySelector('.local-video-pip'));
-    window.incomingCall.setVideoElement(document.querySelector('.remote-video'));
+    const remoteVideo = document.getElementById('remoteVideoEl');
+    const localVideo = document.getElementById('localVideoEl');
+
+    window.incomingCall.setPreviewElement(localVideo);
+    window.incomingCall.setVideoElement(remoteVideo, "main");
+
     window.incomingCall.answer();
     window.activeCall = window.incomingCall;
+
+    window.activeCall.onEnded = function() {
+      log('Remote side ended the call', 'warn');
+      endCall();
+    };
+
+    setTimeout(() => {
+      if (remoteVideo.children.length > 0) {
+        document.getElementById('remotePlaceholder').style.display = 'none';
+        log('📹 Remote video stream active', 'success');
+      }
+      if (localVideo.children.length > 0) {
+        document.getElementById('localVideoLabel').style.display = 'none';
+      }
+    }, 1500);
+
     onCallConnected(document.getElementById('callerName').textContent, 'incoming');
     log('✓ Call answered', 'success');
   }
 }
+
 
 function rejectCall() {
   document.getElementById('incomingOverlay').classList.remove('show');
@@ -1130,27 +1169,40 @@ function onCallConnected(number, direction) {
 
   // Timer
   state.callTimer = setInterval(() => {
-    state.callSeconds++;
-    state.totalSeconds++;
-    const m = Math.floor(state.callSeconds / 60);
-    const s = state.callSeconds % 60;
-    document.getElementById('callTimer').textContent =
-      `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
-    document.getElementById('callQuality').textContent =
-      `HD · ${Math.floor(Math.random()*3)}ms`;
-    const tm = Math.floor(state.totalSeconds / 60);
-    const ts = state.totalSeconds % 60;
-    document.getElementById('statDuration').textContent =
-      `${tm}:${String(ts).padStart(2,'0')}`;
-  }, 1000);
+  if (!state.inCall) {
+    clearInterval(state.callTimer);
+    return;
+  }
+  
+  const timerEl = document.getElementById('callTimer');
+  const qualityEl = document.getElementById('callQuality');
+  const durationEl = document.getElementById('statDuration');
+  
+  state.callSeconds++;
+  state.totalSeconds++;
+  
+  const m = Math.floor(state.callSeconds / 60);
+  const s = state.callSeconds % 60;
+  if (timerEl) timerEl.textContent = `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
+  if (qualityEl) qualityEl.textContent = `HD · ${Math.floor(Math.random()*3)}ms`;
+  
+  const tm = Math.floor(state.totalSeconds / 60);
+  const ts = state.totalSeconds % 60;
+  if (durationEl) durationEl.textContent = `${tm}:${String(ts).padStart(2,'0')}`;
+}, 1000);
 }
 
 function endCall() {
   if (!state.inCall) return;
+  if (window.activeCall) {
+    window.activeCall.end();
+    window.activeCall = null;
+  }
   state.inCall = false;
   clearInterval(state.callTimer);
 
-  log(`✕ Call ended · ${document.getElementById('callTimer').textContent}`, 'warn');
+  const timerEl = document.getElementById('callTimer');
+log(`✕ Call ended · ${timerEl ? timerEl.textContent : '00:00'}`, 'warn');
   log('→ SIP BYE · ← 200 OK', 'info');
 
   // Reset UI
@@ -1159,7 +1211,7 @@ function endCall() {
   document.getElementById('callBtn').style.display = 'flex';
   document.getElementById('endBtn').style.display = 'none';
   document.getElementById('dialerInput').disabled = false;
-  document.getElementById('callBtn').disabled = true;
+  document.getElementById('callBtn').disabled = false;
 
   // Reset controls
   enableControls(false);
@@ -1175,10 +1227,7 @@ function endCall() {
   document.getElementById('statJitter').textContent = '—';
   document.getElementById('statLoss').textContent = '—';
 
-  if (window.activeCall) {
-  window.activeCall.end();
-  window.activeCall = null;
-}
+  
 }
 
 /* ══════════════════════════════════════
@@ -1187,39 +1236,55 @@ function endCall() {
 function toggleMic() {
   if (!state.inCall) return;
   state.muted = !state.muted;
+
+  UC.phone.setLocalMediaEnabled({
+    audio: !state.muted,
+    video: !state.videoOff
+  });
+
   const btn = document.getElementById('btnMic');
   btn.innerHTML = state.muted ? '🔇 <span>Muted</span>' : '🎙 <span>Mic</span>';
   btn.classList.toggle('active', state.muted);
-  log(state.muted ? '🔇 Microphone off' : '🎙 Microphone on', 'info');
-  // TODO: call.setLocalMediaEnabled(!state.muted, !state.videoOff);
+  log(state.muted ? '🔇 Microphone muted' : '🎙 Microphone unmuted', 'info');
 }
 
 function toggleCam() {
   if (!state.inCall) return;
   state.videoOff = !state.videoOff;
+
+  UC.phone.setLocalMediaEnabled({
+    audio: !state.muted,
+    video: !state.videoOff
+  });
+
   const btn = document.getElementById('btnCam');
   btn.innerHTML = state.videoOff ? '📵 <span>No Video</span>' : '📷 <span>Camera</span>';
   btn.classList.toggle('active', state.videoOff);
   log(state.videoOff ? '📵 Camera off' : '📷 Camera on', 'info');
-  // TODO: call.setLocalMediaEnabled(!state.muted, !state.videoOff);
 }
 
 function toggleHold() {
   if (!state.inCall) return;
   state.onHold = !state.onHold;
+
+  // Fake hold — вимикаємо/вмикаємо медіа замість SIP hold
+  UC.phone.setLocalMediaEnabled({
+  audio: state.onHold ? false : true,
+  video: state.onHold ? false : true
+});
+
   const btn = document.getElementById('btnHold');
   btn.innerHTML = state.onHold ? '▶ <span>Resume</span>' : '⏸ <span>Hold</span>';
   btn.classList.toggle('active', state.onHold);
-  log(state.onHold ? '⏸ Call on hold' : '▶ Call resumed', 'info');
-  // TODO: state.onHold ? call.hold() : call.resume();
+  log(state.onHold ? '⏸ Call on hold (media muted)' : '▶ Call resumed', 'info');
 }
 
 function sendDTMF() {
   if (!state.inCall) return;
   const tone = prompt('Enter DTMF tones (0-9, *, #):');
-  if (tone) {
-    log(`🔢 DTMF: ${tone}`, 'info');
-    // TODO: call.sendDtmf(tone, true);
+  if (tone && window.activeCall) {
+    window.activeCall.sendDtmf(tone, true);
+    log(`🔢 DTMF sent: ${tone}`, 'info');
   }
 }
 
